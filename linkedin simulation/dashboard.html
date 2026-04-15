@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LinkedIn Simulation - Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div>
+            <h1>LinkedIn</h1>
+        </div>
+        <nav>
+            <a href="dashboard.html" class="active">Home</a>
+            <a href="profile.html">Profile</a>
+            <a href="jobs.html">Jobs</a>
+            <button id="logout-btn">Logout</button>
+        </nav>
+    </header>
+
+    <div class="container" style="display: flex; gap: 20px;">
+        <!-- Left Sidebar (Mini Profile) -->
+        <aside style="width: 25%;" id="sidebar">
+            <h2 id="user-name"></h2>
+            <p id="user-headline"></p>
+            <hr>
+            <p>Connections: <span id="connection-count">0</span></p>
+        </aside>
+
+        <!-- Main Feed -->
+        <main style="width: 50%;">
+            <div id="create-post" class="post">
+                <textarea id="post-content" rows="3" placeholder="Start a post" style="width: 100%;"></textarea>
+                <button id="btn-post">Post</button>
+            </div>
+            
+            <div id="feed">
+                <!-- Posts will go here -->
+            </div>
+        </main>
+
+        <!-- Right Sidebar (Suggested Connections) -->
+        <aside style="width: 25%;">
+            <h3>People you may know</h3>
+            <div id="suggested-users">
+            </div>
+        </aside>
+    </div>
+
+    <script src="script.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const currentUser = getLoggedInUser();
+            if (!currentUser) {
+                window.location.href = 'index.html';
+                return;
+            }
+
+            document.getElementById('logout-btn').addEventListener('click', () => {
+                logout();
+                window.location.href = 'index.html';
+            });
+
+            document.getElementById('user-name').innerText = currentUser.name;
+            document.getElementById('user-headline').innerText = currentUser.skills.join(', ') || 'No skills added yet.';
+            
+            const connectionsCount = currentUser.connections.filter(c => c.status === 'accepted').length;
+            document.getElementById('connection-count').innerText = connectionsCount;
+
+            document.getElementById('btn-post').addEventListener('click', () => {
+                const content = document.getElementById('post-content').value;
+                if(content.trim() !== '') {
+                    addPost(content.trim());
+                    document.getElementById('post-content').value = '';
+                    loadFeed();
+                }
+            });
+
+            function loadFeed() {
+                const posts = getStorage('posts');
+                const users = getStorage('users');
+                const feed = document.getElementById('feed');
+                feed.innerHTML = '';
+
+                // Only show posts from self and connections
+                const myConnectionIds = currentUser.connections.filter(c => c.status === 'accepted').map(c => c.userId);
+                myConnectionIds.push(currentUser.id); // Add self
+
+                const visiblePosts = posts.filter(p => myConnectionIds.includes(p.userId));
+
+                visiblePosts.forEach(post => {
+                    const postUser = users.find(u => u.id === post.userId);
+                    const postEl = document.createElement('div');
+                    postEl.className = 'post';
+                    postEl.innerHTML = `
+                        <div class="post-header">${postUser.name}</div>
+                        <div class="post-content">${post.content}</div>
+                        <div class="post-actions">
+                            <button class="btn-like">Like (${post.likes ? post.likes.length : 0})</button>
+                        </div>
+                    `;
+                    feed.appendChild(postEl);
+                });
+            }
+
+            function loadSuggestions() {
+                const users = getStorage('users');
+                const suggestionsContainer = document.getElementById('suggested-users');
+                suggestionsContainer.innerHTML = '';
+                
+                // Get updated current user from storage to get recent connections
+                const updatedCurrentUser = getUserProfileById(currentUser.id);
+
+                // Filter out ONLY accepted connections and the current user
+                const acceptedConnectionIds = updatedCurrentUser.connections
+                    .filter(c => c.status === 'accepted')
+                    .map(c => c.userId);
+                acceptedConnectionIds.push(currentUser.id);
+
+                const suggestions = users.filter(u => !acceptedConnectionIds.includes(u.id)).slice(0, 8);
+
+                suggestions.forEach(u => {
+                    const el = document.createElement('div');
+                    el.className = 'user-card';
+                    
+                    // Check if there is a pending or sent request
+                    const existingConn = updatedCurrentUser.connections.find(c => c.userId === u.id);
+                    let buttonHtml = `<button class="btn-connect" data-id="${u.id}">Connect</button>`;
+                    
+                    if (existingConn) {
+                        if (existingConn.status === 'sent') {
+                            buttonHtml = `<button class="btn-disabled" disabled style="background:#ccc; color:#666;">Pending</button>`;
+                        } else if (existingConn.status === 'pending') {
+                            buttonHtml = `<button class="btn-accept-dash" data-id="${u.id}">Accept</button>`;
+                        }
+                    }
+
+                    el.innerHTML = `
+                        <strong>${u.name}</strong><br>
+                        <small>${u.skills.slice(0, 2).join(', ')}</small><br>
+                        ${buttonHtml}
+                    `;
+                    suggestionsContainer.appendChild(el);
+                });
+
+                document.querySelectorAll('.btn-connect').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const targetId = parseInt(e.target.dataset.id);
+                        if (sendConnection(targetId)) {
+                            // Automatically reload suggestions to reflect changes
+                            loadSuggestions();
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.btn-accept-dash').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const targetId = parseInt(e.target.dataset.id);
+                        if (acceptConnection(targetId)) {
+                            // Automatically reload suggestions and feed to reflect changes
+                            loadSuggestions();
+                            loadFeed();
+                        }
+                    });
+                });
+            }
+
+            loadFeed();
+            loadSuggestions();
+        });
+    </script>
+</body>
+</html>

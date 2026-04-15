@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LinkedIn Simulation - Profile</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div>
+            <h1>LinkedIn</h1>
+        </div>
+        <nav>
+            <a href="dashboard.html">Home</a>
+            <a href="profile.html" class="active">Profile</a>
+            <a href="jobs.html">Jobs</a>
+            <button id="logout-btn">Logout</button>
+        </nav>
+    </header>
+
+    <div class="container" style="display: flex; gap: 20px;">
+        <!-- Profile Info -->
+        <main style="width: 60%; background: #fff; padding: 20px; border-radius: 8px;">
+            <div id="profile-header">
+                <h1 id="user-name"></h1>
+                <p id="user-email"></p>
+                <div class="skills-list" id="skills-container"></div>
+                
+                <hr style="margin: 20px 0;">
+
+                <h3>Add Skills</h3>
+                <input type="text" id="new-skill" placeholder="Enter skill">
+                <button id="add-skill-btn">Add</button>
+
+                <hr style="margin: 20px 0;">
+
+                <h3>My Posts</h3>
+                <div id="my-posts"></div>
+            </div>
+        </main>
+
+        <!-- Connections Activity -->
+        <aside style="width: 40%; background: #fff; padding: 20px; border-radius: 8px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h3 style="margin: 0;">My Network</h3>
+                <select id="connection-filter" style="padding: 5px; border-radius: 4px; border: 1px solid #ccc;">
+                    <option value="all">All Connections</option>
+                    <option value="pending">Pending</option>
+                    <option value="accepted">Accepted</option>
+                </select>
+            </div>
+            <hr>
+            <div id="unified-connections-list"></div>
+        </aside>
+    </div>
+
+    <script src="script.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            let currentUser = getLoggedInUser();
+            if (!currentUser) {
+                window.location.href = 'index.html';
+                return;
+            }
+
+            document.getElementById('logout-btn').addEventListener('click', () => {
+                logout();
+                window.location.href = 'index.html';
+            });
+
+            function loadProfile() {
+                currentUser = getUserProfileById(currentUser.id); // refresh
+                
+                document.getElementById('user-name').innerText = currentUser.name;
+                document.getElementById('user-email').innerText = currentUser.email;
+
+                const skillsContainer = document.getElementById('skills-container');
+                skillsContainer.innerHTML = '';
+                currentUser.skills.forEach(skill => {
+                    const span = document.createElement('span');
+                    span.className = 'skill-tag';
+                    span.innerText = skill;
+                    skillsContainer.appendChild(span);
+                });
+
+                document.getElementById('add-skill-btn').addEventListener('click', () => {
+                    const newSkill = document.getElementById('new-skill').value;
+                    if (newSkill.trim() !== '') {
+                        if (addSkill(newSkill.trim())) {
+                            document.getElementById('new-skill').value = '';
+                            loadProfile(); // refresh page content
+                        } else {
+                            alert('Skill already added or error');
+                        }
+                    }
+                });
+            }
+
+            function loadConnections() {
+                const unifiedList = document.getElementById('unified-connections-list');
+                const filterValue = document.getElementById('connection-filter').value;
+                const users = getStorage('users');
+                
+                // Get updated user
+                const currUser = getUserProfileById(currentUser.id);
+                
+                unifiedList.innerHTML = '';
+
+                // Apply filter
+                let connectionsToShow = currUser.connections;
+                if (filterValue !== 'all') {
+                    if (filterValue === 'pending') {
+                        connectionsToShow = connectionsToShow.filter(c => c.status === 'pending' || c.status === 'sent');
+                    } else {
+                        connectionsToShow = connectionsToShow.filter(c => c.status === filterValue);
+                    }
+                }
+
+                if (connectionsToShow.length === 0) {
+                    unifiedList.innerHTML = '<p style="color: #666; font-size: 0.9em;">No connections found.</p>';
+                    return;
+                }
+
+                connectionsToShow.forEach(conn => {
+                    const targetUser = users.find(u => u.id === conn.userId);
+                    const el = document.createElement('div');
+                    el.className = 'user-card';
+                    el.style.display = 'flex';
+                    el.style.justifyContent = 'space-between';
+                    el.style.alignItems = 'center';
+                    el.style.marginBottom = '10px';
+
+                    if (conn.status === 'pending') {
+                        el.innerHTML = `
+                            <span><strong>${targetUser.name}</strong> <small>(Waiting on you)</small></span>
+                            <div>
+                                <button class="btn-accept" data-id="${targetUser.id}">Accept</button>
+                                <button class="btn-reject danger" data-id="${targetUser.id}">Reject</button>
+                            </div>
+                        `;
+                        unifiedList.appendChild(el);
+                    } else if (conn.status === 'sent') {
+                        el.innerHTML = `
+                            <span><strong>${targetUser.name}</strong> <small>(Pending their approval)</small></span>
+                            <button class="btn-disabled" disabled style="background:#ccc; color:#666; cursor:not-allowed;">Pending</button>
+                        `;
+                        unifiedList.appendChild(el);
+                    } else if (conn.status === 'accepted') {
+                        el.innerHTML = `
+                            <span><strong>${targetUser.name}</strong> <small style="color: green;">(Active)</small></span>
+                            <button class="btn-disabled" disabled style="background:transparent; color:#0a66c2; border: 1px solid #0a66c2;">Connected</button>
+                        `;
+                        unifiedList.appendChild(el);
+                    }
+                });
+
+                document.querySelectorAll('.btn-accept').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const targetId = parseInt(e.target.dataset.id);
+                        if (acceptConnection(targetId)) {
+                            loadConnections();
+                            loadProfile(); // to maybe update stats
+                        }
+                    });
+                });
+            }
+
+            // Event listener for filter changes
+            document.getElementById('connection-filter').addEventListener('change', loadConnections);
+
+            function loadMyPosts() {
+                const myPosts = getMyPosts();
+                const container = document.getElementById('my-posts');
+                container.innerHTML = '';
+
+                if (myPosts.length === 0) {
+                    container.innerHTML = '<p>No posts yet.</p>';
+                    return;
+                }
+
+                myPosts.forEach(post => {
+                    const el = document.createElement('div');
+                    el.className = 'post';
+                    el.innerHTML = `<p>${post.content}</p><small>Likes: ${post.likes.length}</small>`;
+                    container.appendChild(el);
+                });
+            }
+
+            // Init actions
+            loadProfile();
+            loadConnections();
+            loadMyPosts();
+        });
+    </script>
+</body>
+</html>

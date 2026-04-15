@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LinkedIn Simulation - Jobs</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <div>
+            <h1>LinkedIn</h1>
+        </div>
+        <nav>
+            <a href="dashboard.html">Home</a>
+            <a href="profile.html">Profile</a>
+            <a href="jobs.html" class="active">Jobs</a>
+            <button id="logout-btn">Logout</button>
+        </nav>
+    </header>
+
+    <div class="container" style="display: flex; gap: 20px;">
+        <!-- Jobs List -->
+        <main style="width: 100%;">
+            <div id="post-job-container" class="post" style="margin-bottom: 20px; padding: 20px;">
+                <h3>Post a New Job</h3>
+                <form id="form-add-job" style="display: flex; flex-direction: column; gap: 10px;">
+                    <input type="text" id="job-company" placeholder="Company Name" required>
+                    <input type="text" id="job-title" placeholder="Job Title" required>
+                    <textarea id="job-desc" rows="3" placeholder="Job Description" required></textarea>
+                    <input type="text" id="job-salary" placeholder="Salary (e.g. $100,000/yr)" required>
+                    <button type="submit" style="width: fit-content;">Post Job</button>
+                </form>
+            </div>
+
+            <h2>Available Jobs</h2>
+            <div id="jobs-list">
+                <!-- Jobs will be populated here -->
+            </div>
+        </main>
+    </div>
+
+    <script src="script.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const currentUser = getLoggedInUser();
+            if (!currentUser) {
+                window.location.href = 'index.html';
+                return;
+            }
+
+            document.getElementById('logout-btn').addEventListener('click', () => {
+                logout();
+                window.location.href = 'index.html';
+            });
+
+            // Initialize sample data if none exists
+            const companies = getStorage('companies');
+            if (companies.length === 0) {
+                const c1 = addCompany('Google');
+                const c2 = addCompany('Microsoft');
+                
+                addJob(c1.id, 'Frontend Developer', 'Looking for an experienced React developer.', '$120,000/yr');
+                addJob(c1.id, 'Data Scientist', 'Expert in Python and Machine Learning models.', '$150,000/yr');
+                addJob(c2.id, 'Backend Engineer', 'Building scalable Node.js services.', '$135,000/yr');
+            }
+
+            document.getElementById('form-add-job').addEventListener('submit', (e) => {
+                e.preventDefault();
+                
+                const companyName = document.getElementById('job-company').value.trim();
+                const title = document.getElementById('job-title').value.trim();
+                const desc = document.getElementById('job-desc').value.trim();
+                const salary = document.getElementById('job-salary').value.trim();
+
+                // Find company or create it if it does not exist
+                let companiesList = getStorage('companies');
+                let targetCompany = companiesList.find(c => c.name.toLowerCase() === companyName.toLowerCase());
+                
+                if (!targetCompany) {
+                    targetCompany = addCompany(companyName);
+                }
+
+                // Add the job
+                addJob(targetCompany.id, title, desc, salary);
+
+                // Reset form and reload
+                document.getElementById('form-add-job').reset();
+                loadJobs();
+                alert('Job posted successfully!');
+            });
+
+            function loadJobs() {
+                const jobs = getStorage('jobs');
+                const companies = getStorage('companies');
+                const list = document.getElementById('jobs-list');
+                list.innerHTML = '';
+
+                if (jobs.length === 0) {
+                    list.innerHTML = '<p>No jobs available.</p>';
+                    return;
+                }
+
+                jobs.forEach(job => {
+                    const company = companies.find(c => c.id === job.companyId);
+                    const el = document.createElement('div');
+                    el.className = 'job';
+                    const isApplied = job.applicants.includes(currentUser.id);
+                    
+                    const descHtml = job.description ? `<p style="color: #555; margin-bottom: 5px;">${job.description}</p>` : '';
+                    const salaryHtml = job.salary ? `<p style="color: #0a66c2; font-weight: bold; margin-bottom: 10px;">Salary: ${job.salary}</p>` : '';
+
+                    el.innerHTML = `
+                        <h3 style="margin-bottom: 5px;">${job.title}</h3>
+                        <p style="margin-bottom: 10px;"><strong>Company:</strong> ${company ? company.name : 'Unknown'}</p>
+                        ${descHtml}
+                        ${salaryHtml}
+                        <p style="font-size: 0.9em; color: #888;">Applicants: ${job.applicants.length}</p>
+                        <button class="btn-apply" data-id="${job.id}" ${isApplied ? 'disabled' : ''}>
+                            ${isApplied ? 'Applied' : 'Apply'}
+                        </button>
+                    `;
+                    list.appendChild(el);
+                });
+
+                document.querySelectorAll('.btn-apply').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const jobId = parseInt(e.target.dataset.id);
+                        if (applyJob(jobId)) {
+                            e.target.innerText = 'Applied';
+                            e.target.disabled = true;
+                            loadJobs(); // Refresh to update applicant count
+                        }
+                    });
+                });
+            }
+
+            loadJobs();
+        });
+    </script>
+</body>
+</html>
